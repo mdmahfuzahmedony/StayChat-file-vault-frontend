@@ -1,4 +1,4 @@
-import { HardDrive, Github } from "lucide-react"; // এখানে Github যোগ করা হয়েছে
+import { HardDrive} from "lucide-react"; // এখানে Github যোগ করা হয়েছে
 
 const Navbar = () => (
   <nav className="bg-white/80 backdrop-blur-md border-b border-slate-200 py-3 md:py-4 px-4 md:px-6 sticky top-0 z-50 shadow-sm">
