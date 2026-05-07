@@ -1,9 +1,12 @@
 "use client";
 import React, { useState, useEffect } from 'react';
-import { Upload, Trash2, File as FileIcon, HardDrive, RefreshCw, Layers, ExternalLink, Image as ImageIcon } from 'lucide-react';
+import { Upload, Trash2, File as FileIcon, RefreshCw } from 'lucide-react';
 import toast, { Toaster } from 'react-hot-toast';
 
-// টাইপ ঠিক করা
+// নতুন কম্পোনেন্ট ইম্পোর্ট
+import { FilePreview } from '@/components/FilePreview';
+import { UploadProgress } from '@/components/UploadProgress';
+
 interface VaultFile {
   id: string;
   name: string;
@@ -12,7 +15,7 @@ interface VaultFile {
   sha256: string;
   occurrenceCount: number;
   uploadDate: string;
-  preview?: string; // ইমেজের জন্য বোনাস প্রিভিউ
+  preview?: string;
 }
 
 export default function FileVault() {
@@ -20,8 +23,11 @@ export default function FileVault() {
   const [totalSize, setTotalSize] = useState<number>(0);
   const [uploading, setUploading] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(false);
+  
+  // Advanced Feature States
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
 
-  // ১. LocalStorage থেকে ডাটা লোড করা
   useEffect(() => {
     setMounted(true);
     const savedFiles = localStorage.getItem('vault_files');
@@ -32,38 +38,49 @@ export default function FileVault() {
     }
   }, []);
 
-  // ২. টোটাল সাইজ ক্যালকুলেট করা (শুধুমাত্র ইউনিক ফাইলের)
   const calculateTotalSize = (allFiles: VaultFile[]) => {
     const size = allFiles.reduce((acc, file) => acc + file.size, 0);
     setTotalSize(size);
   };
 
-  // ৩. SHA-256 হ্যাশ জেনারেট করা (ব্রাউজারেই হবে)
   const generateHash = async (file: File): Promise<string> => {
     const arrayBuffer = await file.arrayBuffer();
     const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
-    const hashArray = Array.from(new Uint8Array(hashBuffer));
-    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
   };
 
-  // ৪. ফাইল আপলোড লজিক (Deduplication)
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     
-    setUploading(true);
-    const hash = await generateHash(file);
+    // প্রিভিউ দেখানো (যদি ইমেজ হয়)
+    if (file.type.startsWith('image/')) {
+      setPreviewUrl(URL.createObjectURL(file));
+    }
 
-    setTimeout(() => { // একটু সময় দিচ্ছি যাতে "Analyzing" এনিমেশন দেখা যায়
+    setUploading(true);
+    setUploadProgress(0);
+
+    // প্রোগ্রেস বার এনিমেশন সিমুলেশন
+    const interval = setInterval(() => {
+      setUploadProgress((prev) => {
+        if (prev >= 95) { clearInterval(interval); return 95; }
+        return prev + 5;
+      });
+    }, 50);
+
+    const hash = await generateHash(file);
+    clearInterval(interval);
+    setUploadProgress(100);
+
+    setTimeout(() => {
       const existingFiles = [...files];
       const duplicateIndex = existingFiles.findIndex(f => f.sha256 === hash);
 
       if (duplicateIndex !== -1) {
-        // ডুপ্লিকেট পাওয়া গেছে: শুধু কাউন্ট বাড়াও
         existingFiles[duplicateIndex].occurrenceCount += 1;
-        toast.success("Duplicate Found! Occurrence count updated.");
+        toast.success("Duplicate Found! Count updated.");
       } else {
-        // নতুন ফাইল: লিস্টে যোগ করো
         const newFile: VaultFile = {
           id: Math.random().toString(36).substr(2, 9),
           name: file.name,
@@ -81,28 +98,26 @@ export default function FileVault() {
       setFiles(existingFiles);
       calculateTotalSize(existingFiles);
       localStorage.setItem('vault_files', JSON.stringify(existingFiles));
+      
       setUploading(false);
+      setPreviewUrl(null);
+      setUploadProgress(0);
       e.target.value = ""; 
-    }, 800);
+    }, 500);
   };
 
-  // ৫. গ্র্যাজুয়েটেড ডিলিট লজিক
   const handleDelete = (id: string) => {
     let updatedFiles = [...files];
-    const fileIndex = updatedFiles.findIndex(f => f.id === id);
-
-    if (fileIndex !== -1) {
-      if (updatedFiles[fileIndex].occurrenceCount > 1) {
-        // কাউন্ট ১ এর বেশি হলে শুধু কমাও
-        updatedFiles[fileIndex].occurrenceCount -= 1;
-        toast.success("Occurrence count decreased");
+    const index = updatedFiles.findIndex(f => f.id === id);
+    if (index !== -1) {
+      if (updatedFiles[index].occurrenceCount > 1) {
+        updatedFiles[index].occurrenceCount -= 1;
+        toast.success("Count decreased");
       } else {
-        // কাউন্ট ১ হলে পুরোপুরি ডিলিট করো
         updatedFiles = updatedFiles.filter(f => f.id !== id);
-        toast.success("File removed from vault");
+        toast.success("Removed from vault");
       }
     }
-
     setFiles(updatedFiles);
     calculateTotalSize(updatedFiles);
     localStorage.setItem('vault_files', JSON.stringify(updatedFiles));
@@ -121,10 +136,8 @@ export default function FileVault() {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-900">
       <Toaster position="top-center" />
-      
 
       <main className="flex-grow p-6 md:p-12 max-w-4xl mx-auto w-full">
-        {/* Header with Occupied Storage */}
         <div className="flex justify-between items-end mb-10">
           <div>
             <h1 className="text-2xl font-black text-slate-800 uppercase tracking-tight">File Vault <span className="text-blue-600">v2.0</span></h1>
@@ -136,26 +149,34 @@ export default function FileVault() {
           </div>
         </div>
 
-        {/* Upload Zone */}
         <section className="bg-white p-10 rounded-3xl shadow-sm border-2 border-dashed border-slate-200 mb-12 text-center hover:border-blue-400 transition-all group">
-          <input type="file" id="vault-upload" className="hidden" onChange={handleUpload} />
+          <input type="file" id="vault-upload" className="hidden" onChange={handleUpload} disabled={uploading} />
           <label htmlFor="vault-upload" className="cursor-pointer flex flex-col items-center justify-center">
-            <div className="bg-blue-600 text-white p-4 rounded-2xl mb-4 group-hover:scale-110 transition-transform">
-              {uploading ? <RefreshCw className="animate-spin w-6 h-6" /> : <Upload className="w-6 h-6" />}
-            </div>
+            
+            {/* ১ নম্বর কম্পোনেন্ট: ইমেজ প্রিভিউ */}
+            <FilePreview url={previewUrl} onClear={() => setPreviewUrl(null)} />
+
+            {!previewUrl && (
+              <div className="bg-blue-600 text-white p-4 rounded-2xl mb-4 group-hover:scale-110 transition-transform">
+                {uploading ? <RefreshCw className="animate-spin w-6 h-6" /> : <Upload className="w-6 h-6" />}
+              </div>
+            )}
+            
             <p className="text-lg font-bold text-slate-700">{uploading ? "Hashing File..." : "Click to upload your file"}</p>
             <p className="text-slate-400 text-sm mt-2">Identical files will not increase storage size</p>
+
+            {/* ২ নম্বর কম্পোনেন্ট: প্রোগ্রেস বার */}
+            <UploadProgress progress={uploadProgress} isUploading={uploading} />
           </label>
         </section>
 
-        {/* Inventory List */}
         <div className="space-y-4">
           <h2 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] ml-1">Vault Inventory</h2>
           {files.map((file) => (
-            <div key={file.id} className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between hover:shadow-md transition-all">
+            <div key={file.sha256} className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between hover:shadow-md transition-all">
               <div className="flex items-center gap-4">
                 <div className="bg-slate-50 p-3 rounded-xl">
-                  {file.preview ? <img src={file.preview} className="w-8 h-8 rounded object-cover" /> : <FileIcon className="text-slate-400" />}
+                  {file.preview ? <img src={file.preview} className="w-8 h-8 rounded object-cover shadow-sm" /> : <FileIcon className="text-slate-400" />}
                 </div>
                 <div>
                   <h3 className="font-bold text-slate-700 text-sm">{file.name}</h3>
@@ -177,8 +198,6 @@ export default function FileVault() {
           )}
         </div>
       </main>
-
-    
     </div>
   );
 }
