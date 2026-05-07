@@ -16,7 +16,7 @@ interface VaultFile {
 }
 
 // ২. তোমার ব্যাকএন্ড এপিআই ইউআরএল
-const API_URL = "http://127.0.0.1:20012/files";
+const API_URL = "https://stat-chat-file-vault-backend-m7tk.vercel.app/files";
 
 export default function FileVault() {
   const [files, setFiles] = useState<VaultFile[]>([]);
